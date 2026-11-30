@@ -280,8 +280,39 @@ def realizar_respaldo_mysql(info_db):
 
 
 # ========== IMPLEMENTACIÓN DE RESTAURACIÓN ==========
+def _script_para_vaciar_sqlite(conn):
+    """Arma las sentencias DROP para borrar todo lo que ya existe en la base
+    (vistas, triggers, índices y tablas), sin tocar las tablas internas de SQLite.
+
+    Esto es necesario porque el respaldo (iterdump) trae 'CREATE TABLE ...' sin
+    'IF NOT EXISTS': si las tablas ya existen, SQLite falla con
+    'table ... already exists'."""
+    filas = conn.execute(
+        "SELECT type, name FROM sqlite_master "
+        "WHERE name NOT LIKE 'sqlite_%' AND type IN ('view', 'trigger', 'index', 'table')"
+    ).fetchall()
+
+    # Orden de borrado: primero lo que depende de las tablas, al final las tablas
+    orden = {'view': 0, 'trigger': 1, 'index': 2, 'table': 3}
+    filas.sort(key=lambda fila: orden[fila[0]])
+
+    sentencias = []
+    for tipo, nombre in filas:
+        nombre_sql = '"' + nombre.replace('"', '""') + '"'
+        sentencias.append(f'DROP {tipo.upper()} IF EXISTS {nombre_sql};')
+    return "\n".join(sentencias)
+
+
 def restaurar_sqlite_desde_sql(info_db, contenido_sql):
-    """Ejecuta el script SQL en la base de datos SQLite con respaldo de seguridad temporal."""
+    """Restaura la base SQLite desde un script SQL.
+
+    Pasos:
+      1. Copia de seguridad temporal del archivo actual.
+      2. Cierra las conexiones de Django.
+      3. Borra todo lo que ya existe en la base (tablas, vistas, índices, triggers).
+      4. Ejecuta el script del respaldo.
+      5. Si algo falla, vuelve a dejar la base como estaba (copia del paso 1).
+    """
     ruta_db = info_db['ruta']
     ruta_bak = ruta_db + '.bak_restauracion'
 
@@ -295,13 +326,21 @@ def restaurar_sqlite_desde_sql(info_db, contenido_sql):
     except Exception:
         pass
 
+    conn = None
     try:
         conn = sqlite3.connect(ruta_db, timeout=20)
-        cursor = conn.cursor()
-        cursor.execute("PRAGMA foreign_keys = OFF;")
-        cursor.executescript(contenido_sql)
+        conn.execute("PRAGMA foreign_keys = OFF;")
+
+        # 3. Vaciar la base actual para que los CREATE TABLE del respaldo no choquen
+        script_vaciar = _script_para_vaciar_sqlite(conn)
+        if script_vaciar:
+            conn.executescript("BEGIN TRANSACTION;\n" + script_vaciar + "\nCOMMIT;")
+
+        # 4. Aplicar el respaldo (ya trae su propio BEGIN TRANSACTION / COMMIT)
+        conn.executescript(contenido_sql)
         conn.commit()
         conn.close()
+        conn = None
 
         # Si todo salió bien, eliminar el archivo de seguridad temporal
         if os.path.exists(ruta_bak):
@@ -310,7 +349,14 @@ def restaurar_sqlite_desde_sql(info_db, contenido_sql):
             except Exception:
                 pass
     except Exception as e:
-        # Revertir si ocurrió un fallo
+        # Cerrar la conexión ANTES de copiar (en Windows un archivo abierto no se puede reemplazar)
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+
+        # 5. Revertir si ocurrió un fallo
         if os.path.exists(ruta_bak):
             shutil.copy2(ruta_bak, ruta_db)
             try:
