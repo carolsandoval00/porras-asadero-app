@@ -1,0 +1,96 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Ventas por mes {{ anio }} — Porras Asadero</title>
+  <link rel="stylesheet" href="{% static 'css/pago.css' %}">
+  <style>
+    @page { size: A4 landscape; margin: 1cm; }
+
+    html, body { background: #fff; }
+    .print-body { font-family: 'Segoe UI', system-ui, sans-serif; color: #1A1008; margin: 1cm; }
+
+    .no-print { margin-bottom: 1rem; }
+
+    /* Encabezado: logo a la izquierda, título a la derecha, línea roja debajo */
+    .print-header {
+      display: flex; align-items: center; gap: .5cm;
+      border-bottom: 1.2pt solid #C0392B; padding-bottom: 6pt; margin-bottom: .5cm;
+    }
+    .print-logo { position: relative; width: 5.2cm; height: 2.617cm; overflow: hidden; flex: none; }
+    .print-logo img { position: absolute; width: 141.83%; max-width: none; left: -21.51%; top: -26.06%; }
+    .print-titulo h1 { font-size: 18pt; font-weight: 700; color: #C0392B; margin: 0 0 3pt; }
+    .print-titulo p  { font-size: 9pt; color: #555; margin: 0; }
+
+    .print-table { width: 100%; border-collapse: collapse; font-size: 8.5pt; }
+    .print-table, .print-table * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .print-table th { background: #C0392B; color: #F5ECD7; border: 1px solid #D4C4A0;
+                      padding: 5pt; text-align: left; font-size: 8.5pt; }
+    .print-table td { border: 1px solid #D4C4A0; padding: 5pt; }
+    .print-table tbody tr:nth-child(odd) td  { background: #FDF7EC; }
+    .print-table tbody tr:nth-child(even) td { background: #EDE3C8; }
+    .print-table tfoot td { font-weight: 700; background: #F5ECD7; }
+    .print-table thead { display: table-header-group; }
+    .print-table tr { break-inside: avoid; }
+    .print-monto { text-align: right; }
+
+    .res-buena   { color: #1E7A45; font-weight: 700; }
+    .res-baja    { color: #B03226; font-weight: 700; }
+    .res-regular { color: #856404; font-weight: 700; }
+    .res-curso   { color: #3d5666; font-weight: 700; }
+    .res-sin     { color: #6B5A3E; font-weight: 700; }
+
+    .print-nota { font-size: 8pt; color: #555; margin-top: 10pt; line-height: 1.4; }
+
+    @media print {
+      .no-print { display: none !important; }
+      .print-body { margin: 0; }
+    }
+  </style>
+</head>
+<body class="print-body" onload="window.print()">
+  <button class="no-print" onclick="window.print()">Imprimir</button>
+
+  <!-- Encabezado con logo + título (igual que el PDF y que los demás reportes) -->
+  <div class="print-header">
+    <div class="print-logo"><img src="{% static 'img/logo.png' %}" alt="Porras Asadero"></div>
+    <div class="print-titulo">
+      <h1>Ventas por mes — {{ anio }}</h1>
+      <p>Porras Asadero · Generado el {{ ahora|date:"d/m/Y h:i A" }}</p>
+      <p>{{ resumen }}</p>
+    </div>
+  </div>
+
+  <table class="print-table">
+    <thead>
+      <tr>
+        <th>Mes</th><th>Ventas</th><th>Pagos</th><th>Pago promedio</th><th>Variación</th><th>Resultado</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for m in meses %}
+      <tr>
+        <td>{{ m.nombre }}</td>
+        <td class="print-monto">${{ m.total_fmt }}</td>
+        <td>{{ m.cantidad }}</td>
+        <td class="print-monto">{% if m.cantidad %}${{ m.ticket_fmt }}{% else %}—{% endif %}</td>
+        <td>{{ m.variacion_texto }}</td>
+        <td class="res-{{ m.estado }}">{{ m.estado_txt }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+    <tfoot>
+      <tr>
+        <td>Total {{ anio }}</td>
+        <td class="print-monto">${{ total_anio_fmt }}</td>
+        <td>{{ total_pagos }}</td>
+        <td class="print-monto">{% if total_pagos %}${{ ticket_anio_fmt }}{% else %}—{% endif %}</td>
+        <td colspan="2"></td>
+      </tr>
+    </tfoot>
+  </table>
+
+  <p class="print-nota">{{ nota }}</p>
+</body>
+</html>

@@ -733,6 +733,158 @@ def ventas_mensuales(request):
     })
 
 
+# ── REPORTES DE VENTAS POR MES (PDF, Excel e Imprimir) ──────────────
+
+def _datos_reporte_ventas(request):
+    """Año pedido en la URL (?anio=) y su resumen mensual. Si el año no es
+    válido, se usa el año actual (igual que la pantalla de ventas por mes)."""
+    hoy = timezone.localdate()
+    anios = {d.year for d in Pago.objects.dates('fecha_pago', 'year')} | {hoy.year}
+    try:
+        anio = int(request.GET.get('anio', hoy.year))
+    except (TypeError, ValueError):
+        anio = hoy.year
+    if anio not in anios:
+        anio = hoy.year
+    datos = _ventas_por_mes(anio, hoy)
+    datos['anio'] = anio
+    datos['ticket_anio'] = (datos['total_anio'] / datos['total_pagos']) if datos['total_pagos'] else Decimal('0')
+    return datos
+
+
+def _variacion_texto(m):
+    """Variación contra el mes anterior en texto plano: '+20,5 % (+$18.000)'."""
+    if m['variacion'] is not None:
+        pct = f"{m['variacion']:+.1f}".replace('.', ',')
+        return f"{pct} % ({m['diferencia_fmt']})"
+    if m['var_nota']:
+        return m['var_nota']
+    return '—'
+
+
+def _resumen_ventas_texto(datos):
+    """Una línea con promedio, mejor y peor mes (para PDF e impresión)."""
+    partes = [f"Promedio mensual: ${_pesos(datos['promedio'])}"]
+    if datos['mejor']:
+        partes.append(f"Mejor mes: {datos['mejor']['nombre']} (${datos['mejor']['total_fmt']})")
+    if datos['peor']:
+        partes.append(f"Mes más bajo: {datos['peor']['nombre']} (${datos['peor']['total_fmt']})")
+    return ' · '.join(partes)
+
+
+NOTA_VENTAS = (
+    'Las ventas son la suma de los pagos registrados en cada mes. Un mes es Buena si vendió '
+    f'{int(UMBRAL_VENTAS * 100)} % o más por encima del promedio mensual del año, Baja si vendió '
+    f'{int(UMBRAL_VENTAS * 100)} % o más por debajo, y Regular en los demás casos. '
+    'El mes en curso no se califica hasta que termine.'
+)
+
+
+@login_required
+def ventas_exportar_excel(request):
+    if _solo_cajero_admin(request):
+        return render(request, 'usuarios/login.html', {'vista': 'sin_permisos'})
+
+    datos = _datos_reporte_ventas(request)
+    filas = [[m['nombre'], m['total'], m['cantidad'],
+              m['ticket'] if m['cantidad'] else None,
+              _variacion_texto(m), m['estado_txt']] for m in datos['meses']]
+    filas.append([f"Total {datos['anio']}", datos['total_anio'], datos['total_pagos'],
+                  datos['ticket_anio'] if datos['total_pagos'] else None, '', ''])
+    return _respuesta_excel(
+        f"Ventas por mes {datos['anio']}", f"ventas_por_mes_{datos['anio']}.xlsx",
+        ['Mes', 'Ventas', 'Pagos', 'Pago promedio', 'Variación', 'Resultado'],
+        filas, [16, 16, 10, 16, 26, 14], cols_dinero=(1, 3))
+
+
+@login_required
+def ventas_exportar_pdf(request):
+    if _solo_cajero_admin(request):
+        return render(request, 'usuarios/login.html', {'vista': 'sin_permisos'})
+
+    from reportlab.lib import colors
+    from reportlab.lib.pagesizes import A4, landscape
+    from reportlab.lib.units import cm
+    from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+    from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+
+    datos = _datos_reporte_ventas(request)
+
+    response = HttpResponse(content_type='application/pdf')
+    response['Content-Disposition'] = f'attachment; filename="ventas_por_mes_{datos["anio"]}.pdf"'
+    doc = SimpleDocTemplate(
+        response, pagesize=landscape(A4),
+        leftMargin=1*cm, rightMargin=1*cm, topMargin=1.5*cm, bottomMargin=1.5*cm,
+    )
+
+    elementos = encabezado_reporte(f"Ventas por mes — {datos['anio']}")
+    normal = getSampleStyleSheet()['Normal']
+    estilo_resumen = ParagraphStyle('ResumenVentas', parent=normal, fontSize=9,
+                                    textColor=colors.HexColor('#555555'), leftIndent=0.5*cm, spaceBefore=4)
+    elementos.insert(1, Paragraph(_resumen_ventas_texto(datos), estilo_resumen))
+
+    tabla_datos = [['Mes', 'Ventas', 'Pagos', 'Pago promedio', 'Variación', 'Resultado']]
+    for m in datos['meses']:
+        tabla_datos.append([
+            m['nombre'], f"${m['total_fmt']}", str(m['cantidad']),
+            f"${m['ticket_fmt']}" if m['cantidad'] else '—',
+            _variacion_texto(m), m['estado_txt'],
+        ])
+    tabla_datos.append([f"Total {datos['anio']}", f"${_pesos(datos['total_anio'])}", str(datos['total_pagos']),
+                        f"${_pesos(datos['ticket_anio'])}" if datos['total_pagos'] else '—', '', ''])
+
+    tabla = Table(tabla_datos, colWidths=[4.5*cm, 5*cm, 3.5*cm, 4.5*cm, 5.7*cm, 3.5*cm], repeatRows=1)
+    estilo = [
+        ('BACKGROUND',     (0, 0), (-1, 0),  colors.HexColor('#C0392B')),
+        ('TEXTCOLOR',      (0, 0), (-1, 0),  colors.HexColor('#F5ECD7')),
+        ('FONTNAME',       (0, 0), (-1, 0),  'Helvetica-Bold'),
+        ('FONTSIZE',       (0, 0), (-1, 0),  9),
+        ('FONTSIZE',       (0, 1), (-1, -1), 8),
+        ('ALIGN',          (1, 1), (1, -1),  'RIGHT'),
+        ('ALIGN',          (3, 1), (3, -1),  'RIGHT'),
+        ('ROWBACKGROUNDS', (0, 1), (-1, -2), [colors.HexColor('#FDF7EC'), colors.HexColor('#EDE3C8')]),
+        ('GRID',           (0, 0), (-1, -1), 0.5, colors.HexColor('#D4C4A0')),
+        ('VALIGN',         (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING',     (0, 0), (-1, -1), 5),
+        ('BOTTOMPADDING',  (0, 0), (-1, -1), 5),
+        ('LEFTPADDING',    (0, 0), (-1, -1), 5),
+        ('RIGHTPADDING',   (0, 0), (-1, -1), 5),
+        ('FONTNAME',       (0, -1), (-1, -1), 'Helvetica-Bold'),
+        ('BACKGROUND',     (0, -1), (-1, -1), colors.HexColor('#F5ECD7')),
+    ]
+    colores = {'buena': '#1E7A45', 'baja': '#B03226', 'regular': '#856404',
+               'curso': '#3d5666', 'sin': '#6B5A3E'}
+    for i, m in enumerate(datos['meses'], start=1):
+        estilo.append(('TEXTCOLOR', (5, i), (5, i), colors.HexColor(colores[m['estado']])))
+        estilo.append(('FONTNAME',  (5, i), (5, i), 'Helvetica-Bold'))
+    tabla.setStyle(TableStyle(estilo))
+    elementos.append(tabla)
+
+    estilo_nota = ParagraphStyle('NotaVentas', parent=normal, fontSize=8,
+                                 textColor=colors.HexColor('#555555'), spaceBefore=10)
+    elementos.append(Paragraph(NOTA_VENTAS, estilo_nota))
+    doc.build(elementos)
+    return response
+
+
+@login_required
+def ventas_imprimir(request):
+    if _solo_cajero_admin(request):
+        return render(request, 'usuarios/login.html', {'vista': 'sin_permisos'})
+
+    datos = _datos_reporte_ventas(request)
+    for m in datos['meses']:
+        m['variacion_texto'] = _variacion_texto(m)
+    return render(request, 'pago/ventas_imprimir.html', {
+        **datos,
+        'ahora':          timezone.now(),
+        'resumen':        _resumen_ventas_texto(datos),
+        'nota':           NOTA_VENTAS,
+        'total_anio_fmt': _pesos(datos['total_anio']),
+        'ticket_anio_fmt': _pesos(datos['ticket_anio']),
+    })
+
+
 # ── REPORTES ────────────────────────────────────────────────────────
 
 def _pagos_reporte_queryset(request=None):

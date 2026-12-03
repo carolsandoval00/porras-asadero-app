@@ -26,6 +26,17 @@
           </select>
           <noscript><button type="submit" class="pg-btn pg-btn-accent pg-btn-sm">Ver</button></noscript>
         </form>
+        <div class="pg-reportes">
+          <a href="{% url 'pago:ventas_pdf' %}?anio={{ anio }}" class="pg-btn pg-btn-danger pg-btn-sm" target="_blank" data-tooltip="Descargar en PDF">
+            <i class="bi bi-file-earmark-arrow-down"></i> PDF
+          </a>
+          <a href="{% url 'pago:ventas_excel' %}?anio={{ anio }}" class="pg-btn pg-btn-excel pg-btn-sm" data-tooltip="Descargar en Excel">
+            <i class="bi bi-file-earmark-arrow-down"></i> Excel
+          </a>
+          <a href="{% url 'pago:ventas_imprimir' %}?anio={{ anio }}" class="pg-btn pg-btn-imprimir pg-btn-sm" target="_blank" data-tooltip="Imprimir este resumen">
+            <i class="bi bi-printer"></i> Imprimir
+          </a>
+        </div>
         <a href="{% url 'pago:dashboard' %}?tab=pendientes" class="pg-btn pg-btn-light pg-btn-sm"
            data-tooltip="Volver a órdenes por pagar">← Volver</a>
       </div>

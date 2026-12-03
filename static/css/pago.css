@@ -564,13 +564,13 @@
 .vm-chart { position: relative; display: flex; align-items: stretch; gap: .5rem; height: 230px;
             min-width: 440px; padding: .4rem .2rem 0; border-bottom: 1px solid var(--p-border); }
 .vm-col { flex: 1; display: flex; flex-direction: column; align-items: center; min-width: 0; }
-.vm-barra-zona { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; }
-.vm-barra { width: 70%; max-width: 46px; min-height: 3px; border-radius: 6px 6px 0 0; transition: filter .15s; }
+.vm-barra-zona { position: relative; flex: 1; width: 100%; }
+.vm-barra { position: absolute; bottom: 0; left: 50%; transform: translateX(-50%); width: 70%; max-width: 46px; min-height: 3px; border-radius: 6px 6px 0 0; transition: filter .15s; }
 .vm-col:hover .vm-barra { filter: brightness(.92); }
 .vm-mes { font-size: .72rem; font-weight: 700; color: var(--p-muted); text-transform: uppercase; padding: .35rem 0; }
 .vm-linea-promedio { position: absolute; left: 0; right: 0; border-top: 2px dashed var(--p-muted); opacity: .55;
                      pointer-events: none; margin-bottom: 28px; }
-.vm-linea-promedio span { position: absolute; right: 0; top: -1.2rem; font-size: .68rem; font-weight: 700; color: var(--p-muted); }
+.vm-linea-promedio span { position: absolute; right: 0; top: 3px; font-size: .68rem; font-weight: 700; color: var(--p-muted); }
 
 .vm-buena   { background: #2E9E5B; }
 .vm-regular { background: #D4A017; }
