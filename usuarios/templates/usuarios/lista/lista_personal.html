@@ -92,18 +92,18 @@
             </div>
             <div class="fg2">
                 <div>
-                    <label class="f-label">Tipo de documento</label>
+                    <label class="f-label">Tipo de documento *</label>
                     <select class="f-sel" id="u-tdoc">
                         <option value="">— Seleccionar —</option>
                         <option>Cédula de Ciudadanía</option><option>Cédula de Extranjería</option>
                         <option>Tarjeta de Identidad</option><option>Pasaporte</option>
                     </select>
                 </div>
-                <div><label class="f-label">Número de documento</label><input class="f-inp" id="u-doc" placeholder="Ej: 1234567890" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)"></div>
+                <div><label class="f-label">Número de documento *</label><input class="f-inp" id="u-doc" placeholder="Ej: 1234567890" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)"></div>
             </div>
             <div class="fg2">
                 <div><label class="f-label">Correo electrónico *</label><input type="email" class="f-inp" id="u-email" placeholder="correo@porras.com"></div>
-                <div><label class="f-label">Teléfono</label><input type="tel" class="f-inp" id="u-tel" placeholder="3001234567" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)"></div>
+                <div><label class="f-label">Teléfono *</label><input type="tel" class="f-inp" id="u-tel" placeholder="3001234567" maxlength="10" inputmode="numeric" oninput="this.value=this.value.replace(/[^0-9]/g,'').slice(0,10)"></div>
             </div>
             <div><label class="f-label">Dirección</label><input class="f-inp" id="u-dir" placeholder="Ej: Calle 93 # 15-20, Bogotá"></div>
         </div>
@@ -476,34 +476,89 @@ window.editar = function(id) {
     }, 30);
 };
 
+// ── Errores debajo de cada campo (texto rojo + borde rojo) ──
+function marcarError(id, msg) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.add('f-error');
+    el.setAttribute('aria-invalid', 'true');
+    const destino = el.closest('.pw-wrap') || el;
+    if (destino.nextElementSibling && destino.nextElementSibling.classList.contains('f-msg')) {
+        destino.nextElementSibling.textContent = msg;
+        return;
+    }
+    const m = document.createElement('div');
+    m.className = 'f-msg';
+    m.setAttribute('role', 'alert');
+    m.textContent = msg;
+    destino.insertAdjacentElement('afterend', m);
+}
+
+function quitarError(el) {
+    if (!el || !el.classList) return;
+    el.classList.remove('f-error');
+    el.removeAttribute('aria-invalid');
+    const destino = el.closest('.pw-wrap') || el;
+    const sig = destino.nextElementSibling;
+    if (sig && sig.classList.contains('f-msg')) sig.remove();
+}
+
+function limpiarErrores() {
+    document.querySelectorAll('#sec-crear .f-error').forEach(quitarError);
+    document.querySelectorAll('#sec-crear .f-msg').forEach(m => m.remove());
+}
+
+// Al escribir o cambiar un campo, se le quita su error
+['input', 'change'].forEach(ev =>
+    document.getElementById('sec-crear').addEventListener(ev, e => quitarError(e.target)));
+
 window.guardar = function() {
     if (!ES_ADMIN) { toast('No tienes permisos para guardar usuarios', 'err'); return; }
-    const nom = document.getElementById('u-nom').value.trim();
-    const ape = document.getElementById('u-ape').value.trim();
-    const ema = document.getElementById('u-email').value.trim();
-    const usr = document.getElementById('u-user').value.trim();
-    const rol = document.getElementById('u-rol').value;
-    const tel = document.getElementById('u-tel').value.trim();
-    if (!nom || !ape || !ema || !usr || !rol) { toast('Completa los campos obligatorios (*)', 'err'); return; }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ema)) { toast('El correo electrónico no es válido', 'err'); return; }
-    if (tel && !/^3\d{9}$/.test(tel)) { toast('El celular debe tener 10 dígitos y empezar por 3', 'err'); return; }
-    const doc = document.getElementById('u-doc').value.trim();
-    if (doc) {
-        if (!/^\d+$/.test(doc))                    { toast('El documento solo debe contener números', 'err'); return; }
-        if (doc.length < 6 || doc.length > 10)     { toast('El documento debe tener entre 6 y 10 dígitos', 'err'); return; }
-    }
-    if (!editId) {
-        const pw  = document.getElementById('u-pw').value;
-        const pw2 = document.getElementById('u-pw2').value;
-        if (!pw || pw.length < 6) { toast('Contraseña mínimo 6 caracteres', 'err'); return; }
-        if (pw !== pw2)           { toast('Las contraseñas no coinciden', 'err'); return; }
-        if (uList.find(u => u.user === usr)) { toast('Ese usuario ya existe', 'err'); return; }
-    }
-    if (editId && document.getElementById('cb-pw').checked) {
-        const pw  = document.getElementById('u-pw-e').value;
-        const pw2 = document.getElementById('u-pw2-e').value;
-        if (!pw || pw.length < 6) { toast('Contraseña mínimo 6 caracteres', 'err'); return; }
-        if (pw !== pw2)           { toast('Las contraseñas no coinciden', 'err'); return; }
+    limpiarErrores();
+    const v = id => (document.getElementById(id) || {}).value || '';
+    const nom = v('u-nom').trim();
+    const ape = v('u-ape').trim();
+    const ema = v('u-email').trim();
+    const usr = v('u-user').trim();
+    const rol = v('u-rol');
+    const tel = v('u-tel').trim();
+    const doc = v('u-doc').trim();
+
+    // Campos obligatorios: cada uno muestra su mensaje en rojo debajo del campo
+    if (!nom) marcarError('u-nom',   'El nombre es obligatorio');
+    if (!ape) marcarError('u-ape',   'El apellido es obligatorio');
+    if (!ema) marcarError('u-email', 'El correo electrónico es obligatorio');
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ema)) marcarError('u-email', 'El correo electrónico no es válido');
+    if (!usr) marcarError('u-user',  'El nombre de usuario es obligatorio');
+    else if (!editId && uList.find(u => u.user === usr)) marcarError('u-user', 'Ese nombre de usuario ya existe');
+    if (!rol) marcarError('u-rol',   'Selecciona un rol');
+
+    if (!v('u-tdoc')) marcarError('u-tdoc', 'Selecciona el tipo de documento');
+
+    if (!doc) marcarError('u-doc', 'El número de documento es obligatorio');
+    else if (!/^\d+$/.test(doc)) marcarError('u-doc', 'El documento solo debe contener números');
+    else if (doc.length < 6 || doc.length > 10) marcarError('u-doc', 'El documento debe tener entre 6 y 10 dígitos');
+
+    if (!tel) marcarError('u-tel', 'El teléfono es obligatorio');
+    else if (!/^3\d{9}$/.test(tel)) marcarError('u-tel', 'El celular debe tener 10 dígitos y empezar por 3');
+
+    // Contraseña (usuario nuevo, o al editar si marcó "Cambiar contraseña")
+    const validarPw = (idPw, idPw2) => {
+        const pw = v(idPw), pw2 = v(idPw2);
+        if (!pw)                  marcarError(idPw,  'La contraseña es obligatoria');
+        else if (pw.length < 6)   marcarError(idPw,  'La contraseña debe tener mínimo 6 caracteres');
+        if (!pw2)                 marcarError(idPw2, 'Confirma la contraseña');
+        else if (pw && pw !== pw2) marcarError(idPw2, 'Las contraseñas no coinciden');
+    };
+    if (!editId) validarPw('u-pw', 'u-pw2');
+    else if (document.getElementById('cb-pw').checked) validarPw('u-pw-e', 'u-pw2-e');
+
+    // Si hubo errores: se detiene, se lleva al primer campo con error y se enfoca
+    const primero = document.querySelector('#sec-crear .f-error');
+    if (primero) {
+        primero.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        setTimeout(() => primero.focus({ preventScroll: true }), 250);
+        return;
     }
     const obj = {
         id: editId || Date.now(), nom, ape, email: ema, user: usr, rol,
@@ -541,7 +596,21 @@ window.guardar = function() {
             else        { uList.push(obj); toast('Usuario creado', 'ok'); }
             save(); limpiar(); nav('lista');
         } else {
-            toast(data.error || 'Error al guardar', 'err');
+            // Errores del servidor: los que traen campo van debajo de ese campo
+            const ids = { nom:'u-nom', ape:'u-ape', user:'u-user', email:'u-email', rol:'u-rol',
+                          tdoc:'u-tdoc', doc:'u-doc', tel:'u-tel',
+                          pw: editId ? 'u-pw-e' : 'u-pw', pw2: editId ? 'u-pw2-e' : 'u-pw2' };
+            const sueltos = [];
+            (data.detalle || []).forEach(d => {
+                if (d.campo && ids[d.campo] && document.getElementById(ids[d.campo])) marcarError(ids[d.campo], d.mensaje);
+                else sueltos.push(d.mensaje);
+            });
+            const primero = document.querySelector('#sec-crear .f-error');
+            if (primero) {
+                primero.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                setTimeout(() => primero.focus({ preventScroll: true }), 250);
+            }
+            if (sueltos.length || !primero) toast(sueltos.join(' ') || data.error || 'Error al guardar', 'err');
         }
     })
     .catch(() => toast('Error de conexión', 'err'));
@@ -549,6 +618,7 @@ window.guardar = function() {
 
 window.limpiar = function() {
     editId = null;
+    limpiarErrores();
     ['u-nom','u-ape','u-email','u-tel','u-doc','u-user','u-dir','u-notas','u-pw','u-pw2']
         .forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
     document.getElementById('u-tdoc').value = '';

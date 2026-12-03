@@ -960,7 +960,7 @@ function cerrarTerminos() {
 }
 function aceptarTerminos() {
     const c = document.getElementById('acepta-terminos');
-    if (c) { c.checked = true; c.classList.remove('va-campo-error'); }
+    if (c) { c.checked = true; c.classList.remove('va-campo-error'); c.dispatchEvent(new Event('change', { bubbles: true })); }
     cerrarTerminos();
 }
 (function () {
@@ -1070,17 +1070,69 @@ function checkPasswordMatch(pwdId, pwd2Id, feedbackId) {
     }
 }
 
-/* Registro: si algo no cumple las reglas, se muestra el aviso "Atención" y no se envía */
+/* Registro: si algo no cumple las reglas, cada error se muestra en rojo debajo de su campo y no se envía */
 (function () {
     const form = document.getElementById('form-registro');
     if (!form) return;
 
+    // Estilos del error (borde rojo + texto rojo debajo del campo)
+    const st = document.createElement('style');
+    st.textContent =
+        '.auth-card .form-control.f-error{border-color:#C0392B !important;background:#FDF1EF !important;box-shadow:0 0 0 3px rgba(192,57,43,.16) !important}' +
+        '.terminos-input.f-error{outline:2px solid #C0392B;outline-offset:2px}' +
+        '.f-msg{color:#C0392B;font-family:"Lato",sans-serif;font-size:.78rem;font-weight:700;margin-top:.35rem;line-height:1.3}' +
+        '.f-msg::before{content:"\\26A0\\00a0"}';
+    document.head.appendChild(st);
+
+    // campo (clave de validarFormulario) -> id del input
     const IDS = { nom: 'reg-first-name', ape: 'reg-last-name', email: 'reg-email',
                   user: 'reg-username', pw: 'password-registro', pw2: 'password2-registro',
                   terminos: 'acepta-terminos' };
 
+    // Dónde se inserta el mensaje: debajo del campo (en contraseñas, debajo de la barra de fortaleza)
+    function contenedor(el) {
+        return el.closest('.pwd-wrap') ? el.closest('.pwd-wrap').parentElement : el.closest('.terminos-check') || el.parentElement;
+    }
+
+    function quitarError(el) {
+        if (!el || !el.classList) return;
+        el.classList.remove('f-error');
+        el.removeAttribute('aria-invalid');
+        const c = contenedor(el);
+        const m = c && c.querySelector(':scope > .f-msg[data-para="' + el.id + '"]');
+        if (m) m.remove();
+        // en terminos-check el mensaje va fuera del bloque, justo después
+        const sig = el.closest('.terminos-check') && el.closest('.terminos-check').nextElementSibling;
+        if (sig && sig.classList.contains('f-msg')) sig.remove();
+    }
+
+    function marcarError(id, msg) {
+        const el = document.getElementById(id);
+        if (!el) return null;
+        el.classList.add('f-error');
+        el.setAttribute('aria-invalid', 'true');
+        const m = document.createElement('div');
+        m.className = 'f-msg';
+        m.dataset.para = id;
+        m.setAttribute('role', 'alert');
+        m.textContent = msg;
+        const check = el.closest('.terminos-check');
+        if (check) check.insertAdjacentElement('afterend', m);
+        else contenedor(el).appendChild(m);
+        return el;
+    }
+
+    function limpiarErrores() {
+        form.querySelectorAll('.f-error').forEach(quitarError);
+        form.querySelectorAll('.f-msg').forEach(m => m.remove());
+    }
+
+    // Al escribir o cambiar un campo se le quita su error
+    ['input', 'change'].forEach(ev => form.addEventListener(ev, e => quitarError(e.target)));
+
     form.addEventListener('submit', function (e) {
         if (!window.ValidacionesUsuario) return;   // sin el archivo JS, el servidor valida igual
+        limpiarErrores();
         const v = name => (form.elements[name] ? form.elements[name].value : '');
         const errores = ValidacionesUsuario.validarFormulario({
             nom:   v('first_name').trim(),
@@ -1094,9 +1146,23 @@ function checkPasswordMatch(pwdId, pwd2Id, feedbackId) {
         if (acepta && !acepta.checked) {
             errores.push({ campo: 'terminos', mensaje: 'Debes aceptar los términos y condiciones para crear tu cuenta.' });
         }
-        if (errores.length) {
-            e.preventDefault();
-            ValidacionesUsuario.mostrarAtencion(errores, { ids: IDS });
+        // La confirmación vacía también se avisa aunque la contraseña tenga otros errores
+        if (!v('password2') && !errores.some(x => x.campo === 'pw2')) {
+            errores.push({ campo: 'pw2', mensaje: 'Debes confirmar la contraseña.' });
+        }
+        if (!errores.length) return;
+
+        e.preventDefault();
+        // Un mensaje por campo (si un campo tiene varios, se unen)
+        const porCampo = {};
+        errores.forEach(x => { porCampo[x.campo] = porCampo[x.campo] ? porCampo[x.campo] + ' ' + x.mensaje : x.mensaje; });
+        let primero = null;
+        Object.keys(IDS).forEach(campo => {
+            if (porCampo[campo]) { const el = marcarError(IDS[campo], porCampo[campo]); if (el && !primero) primero = el; }
+        });
+        if (primero) {
+            primero.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            setTimeout(() => primero.focus({ preventScroll: true }), 250);
         }
     });
 })();
